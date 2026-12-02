@@ -16,6 +16,7 @@ end entity;
 
 architecture rtl of rlc_display is
     subtype segments_t is std_logic_vector(6 downto 0);
+    -- DE1-SoC uses active-low gfedcba. The board does not route DP.
     constant BLANK : segments_t := "1111111";
     constant DASH  : segments_t := "0111111";
 
@@ -37,6 +38,10 @@ architecture rtl of rlc_display is
     end function;
 begin
     process (mode, digits, unit_in, status)
+        variable decimal_places : natural range 0 to 3;
+        variable significant : boolean;
+        type display_t is array (0 to 3) of segments_t;
+        variable segments : display_t;
         variable leds : std_logic_vector(9 downto 0);
     begin
         leds := (others => '0');
@@ -46,40 +51,44 @@ begin
             when inductance  => leds(2) := '1';
             when disabled    => null;
         end case;
-        hex3 <= BLANK;
-        hex2 <= BLANK;
-        hex1 <= BLANK;
-        hex0 <= BLANK;
+        segments := (others => BLANK);
         if mode /= disabled then
             case status is
                 when waiting =>
-                    hex3 <= DASH;
-                    hex2 <= DASH;
-                    hex1 <= DASH;
-                    hex0 <= DASH;
+                    segments := (others => DASH);
                 when too_low =>
-                    hex1 <= "1000111"; -- L
-                    hex0 <= "0100011"; -- o
+                    segments(1) := "1000111"; -- L
+                    segments(0) := "0100011"; -- o
                 when too_high =>
-                    hex1 <= "0001001"; -- H
-                    hex0 <= "1111001"; -- I
+                    segments(1) := "0001001"; -- H
+                    segments(0) := "1111001"; -- I
                 when reading =>
-                    hex3 <= seven_segment(digits(15 downto 12));
-                    hex2 <= seven_segment(digits(11 downto 8));
-                    hex1 <= seven_segment(digits(7 downto 4));
-                    hex0 <= seven_segment(digits(3 downto 0));
+                    decimal_places := 0;
                     case unit_in is
                         when ohm        => leds(3) := '1';
-                        when kiloohm    => leds(4) := '1';
-                        when megaohm    => leds(5) := '1';
+                        when kiloohm    => leds(4) := '1'; decimal_places := 1;
+                        when megaohm    => leds(5) := '1'; decimal_places := 3;
                         when picofarad  => leds(6) := '1';
-                        when nanofarad  => leds(7) := '1';
+                        when nanofarad  => leds(7) := '1'; decimal_places := 2;
                         when microhenry => leds(8) := '1';
-                        when millihenry => leds(9) := '1';
+                        when millihenry => leds(9) := '1'; decimal_places := 2;
                         when no_unit    => null;
                     end case;
+                    significant := false;
+                    for position in 3 downto 0 loop
+                        -- Keep the units digit and every digit after the implied decimal point.
+                        significant := significant or position <= decimal_places
+                            or digits(4 * position + 3 downto 4 * position) /= 0;
+                        if significant then
+                            segments(position) := seven_segment(digits(4 * position + 3 downto 4 * position));
+                        end if;
+                    end loop;
             end case;
         end if;
+        hex3 <= segments(3);
+        hex2 <= segments(2);
+        hex1 <= segments(1);
+        hex0 <= segments(0);
         ledr <= leds;
     end process;
 end architecture;
