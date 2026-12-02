@@ -1,0 +1,9 @@
+db/
+incremental_db/
+output_files/
+*.qws
+*.vcd
+*.ghw
+work-obj*.cf
+.DS_Store
+/资料/
